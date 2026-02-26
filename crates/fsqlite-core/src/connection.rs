@@ -53,6 +53,8 @@ use fsqlite_vdbe::{ProgramBuilder, VdbeProgram};
 use fsqlite_vfs::MemoryVfs;
 #[cfg(unix)]
 use fsqlite_vfs::UnixVfs;
+#[cfg(windows)]
+use fsqlite_vfs::WindowsVfs;
 use fsqlite_vfs::traits::Vfs;
 use fsqlite_wal::{
     WalFecRepairEvidenceCard, WalFecRepairEvidenceQuery, WalFecRepairSeverityBucket, WalFile,
@@ -104,6 +106,9 @@ pub enum PagerBackend {
     /// Unix filesystem VFS backend (file-backed databases on all unix platforms).
     #[cfg(unix)]
     Unix(Arc<SimplePager<UnixVfs>>),
+    /// Windows filesystem VFS backend (file-backed databases on Windows).
+    #[cfg(windows)]
+    Windows(Arc<SimplePager<WindowsVfs>>),
 }
 
 impl std::fmt::Debug for PagerBackend {
@@ -112,6 +117,8 @@ impl std::fmt::Debug for PagerBackend {
             Self::Memory(_) => f.write_str("PagerBackend::Memory"),
             #[cfg(unix)]
             Self::Unix(_) => f.write_str("PagerBackend::Unix"),
+            #[cfg(windows)]
+            Self::Windows(_) => f.write_str("PagerBackend::Windows"),
         }
     }
 }
@@ -136,7 +143,14 @@ impl PagerBackend {
                 let pager = SimplePager::open(vfs, &db_path, PageSize::DEFAULT)?;
                 Ok(Self::Unix(Arc::new(pager)))
             }
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            {
+                let vfs = WindowsVfs::new();
+                let db_path = PathBuf::from(path);
+                let pager = SimplePager::open(vfs, &db_path, PageSize::DEFAULT)?;
+                Ok(Self::Windows(Arc::new(pager)))
+            }
+            #[cfg(not(any(unix, windows)))]
             {
                 Err(FrankenError::NotImplemented(
                     "file-backed pager not available on this platform".to_owned(),
@@ -151,6 +165,8 @@ impl PagerBackend {
             Self::Memory(p) => Ok(Box::new(p.begin(cx, mode)?)),
             #[cfg(unix)]
             Self::Unix(p) => Ok(Box::new(p.begin(cx, mode)?)),
+            #[cfg(windows)]
+            Self::Windows(p) => Ok(Box::new(p.begin(cx, mode)?)),
         }
     }
 
@@ -159,6 +175,8 @@ impl PagerBackend {
             Self::Memory(p) => p.journal_mode(),
             #[cfg(unix)]
             Self::Unix(p) => p.journal_mode(),
+            #[cfg(windows)]
+            Self::Windows(p) => p.journal_mode(),
         }
     }
 
@@ -167,6 +185,8 @@ impl PagerBackend {
             Self::Memory(p) => p.set_journal_mode(cx, mode),
             #[cfg(unix)]
             Self::Unix(p) => p.set_journal_mode(cx, mode),
+            #[cfg(windows)]
+            Self::Windows(p) => p.set_journal_mode(cx, mode),
         }
     }
 
@@ -182,6 +202,11 @@ impl PagerBackend {
                 let vfs = UnixVfs::new();
                 install_wal_backend_with_vfs(p, &vfs, cx, &wal_path)
             }
+            #[cfg(windows)]
+            Self::Windows(p) => {
+                let vfs = WindowsVfs::new();
+                install_wal_backend_with_vfs(p, &vfs, cx, &wal_path)
+            }
         }
     }
 
@@ -195,6 +220,8 @@ impl PagerBackend {
             Self::Memory(p) => p.checkpoint(cx, mode),
             #[cfg(unix)]
             Self::Unix(p) => p.checkpoint(cx, mode),
+            #[cfg(windows)]
+            Self::Windows(p) => p.checkpoint(cx, mode),
         }
     }
 
@@ -204,6 +231,8 @@ impl PagerBackend {
             Self::Memory(p) => p.cache_metrics_snapshot(),
             #[cfg(unix)]
             Self::Unix(p) => p.cache_metrics_snapshot(),
+            #[cfg(windows)]
+            Self::Windows(p) => p.cache_metrics_snapshot(),
         }
     }
 
@@ -213,6 +242,8 @@ impl PagerBackend {
             Self::Memory(p) => p.reset_cache_metrics(),
             #[cfg(unix)]
             Self::Unix(p) => p.reset_cache_metrics(),
+            #[cfg(windows)]
+            Self::Windows(p) => p.reset_cache_metrics(),
         }
     }
 }
